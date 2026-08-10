@@ -13,7 +13,7 @@ class SerialThread(QThread):
     # Custom signal to emit parsed telemetry data: (motor_temp, esc_temp, speed)
     data_received = pyqtSignal(float, float, float)
 
-    def __init__(self, port='COM14', baudrate=9600):
+    def __init__(self, port='COM4', baudrate=9600):
         super().__init__()
         self.port = port
         self.baudrate = baudrate
@@ -157,7 +157,7 @@ class TelemetryDashboard(QMainWindow):
 
         # Start Background Serial Listener
         # Update 'COM14' to match your DX-LR03 ground station USB port
-        self.serial_thread = SerialThread(port='COM14', baudrate=9600)
+        self.serial_thread = SerialThread(port='COM4', baudrate=9600)
         self.serial_thread.data_received.connect(self.update_telemetry)
         self.serial_thread.start()
 
