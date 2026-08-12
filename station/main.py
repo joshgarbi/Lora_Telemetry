@@ -2,6 +2,7 @@ import sys
 import math
 import serial
 import time
+from math import tanh
 from collections import deque
 from PyQt6.QtCore import Qt, QThread, pyqtSignal
 from PyQt6.QtGui import QPainter, QColor, QPen, QFont, QPainterPath
@@ -17,8 +18,8 @@ _port = 'COM3'  # Default serial port for telemetry data
 # 1. Threaded Serial Reader (Prevents UI Lag)
 # ==========================================
 class SerialThread(QThread):
-    # Custom signal: (packet_num, throttle, steering, motor_temp, esc_temp, battery_voltage, waterIn_temp, waterOut_temp, time_stamp)
-    data_received = pyqtSignal(int, float, float, float, float, float, float, float, str)
+    # Custom signal: (packet_num, throttle, steering, motor_temp, esc_temp, battery_voltage, waterIn_temp, waterOut_temp, flood, time_stamp)
+    data_received = pyqtSignal(int, float, float, float, float, float, float, float, float, str)
 
     def __init__(self, port=_port, baudrate=9600):
         super().__init__()
@@ -42,23 +43,23 @@ class SerialThread(QThread):
 
                         if '|' in decoded_data:
                             parts = decoded_data.split('|')
-                            if len(parts) >= 9:
+                            if len(parts) >= 10:
                                 try:
                                     packet_num = int(parts[0])
-                                    raw_throttle = float(parts[1])
-                                    throttle = (-0.26455 * raw_throttle + 403.176) if raw_throttle > 0 else (-0.23697 * raw_throttle + 361.1374)
-                                    steering = (-0.26455 * float(parts[2]) + 403.176) if float(parts[2]) > 0 else (-0.23697 * float(parts[2]) + 361.1374)
+                                    throttle = -100 * tanh(pow((float(parts[1]) - 1480) / 260, 3))
+                                    steering = -50 * tanh(pow((float(parts[2]) - 1480) / 325, 3))
                                     motor_temp = float(parts[3])
                                     esc_temp = float(parts[4])
                                     battery_voltage = float(parts[5])
                                     waterIn_temp = float(parts[6])
                                     waterOut_temp = float(parts[7])
-                                    time_stamp = parts[8]
+                                    flood = float(parts[8])
+                                    time_stamp = parts[9]
 
                                     self.data_received.emit(
                                         packet_num, throttle, steering, motor_temp, 
                                         esc_temp, battery_voltage, waterIn_temp, 
-                                        waterOut_temp, time_stamp
+                                        waterOut_temp, flood, time_stamp
                                     )
                                 except ValueError:
                                     continue
@@ -112,12 +113,12 @@ class TelemetryGraph(QWidget):
         graph_w = width - padding_left - padding_right
         graph_h = height - padding_top - padding_bottom
 
-        # Background Box
+        # Background Outer Box
         painter.setBrush(QColor(25, 25, 30))
         painter.setPen(QPen(QColor(60, 60, 70), 1))
         painter.drawRect(0, 0, width, height)
 
-        # Graph Canvas Area
+        # Graph Canvas Inner Area Fill
         painter.setBrush(QColor(15, 15, 20))
         painter.setPen(QPen(QColor(80, 80, 90), 2))
         painter.drawRect(graph_x, graph_y, graph_w, graph_h)
@@ -144,7 +145,7 @@ class TelemetryGraph(QWidget):
         text_pen = QColor(130, 130, 140)
         painter.setFont(QFont("Arial", 8))
 
-        num_horizontal_divisions = 4
+        num_horizontal_divisions = 8
         for i in range(num_horizontal_divisions + 1):
             ratio = i / num_horizontal_divisions
             y = graph_y + graph_h - (ratio * graph_h)
@@ -155,6 +156,11 @@ class TelemetryGraph(QWidget):
 
             painter.setPen(text_pen)
             painter.drawText(5, int(y + 4), padding_left - 10, 15, Qt.AlignmentFlag.AlignRight, f"{val:.0f}")
+
+            # right-side Y-axis labels for Steering
+            if val == 50 or val == -50:
+                painter.drawText(width - padding_right - 40, int(y + 4), 50, 15, Qt.AlignmentFlag.AlignRight, f"R" if val == 50 else f"L")
+
 
         # Plot Throttle & Steering Lines
         if len(self.throttle_buffer) > 1:
@@ -182,6 +188,9 @@ class TelemetryGraph(QWidget):
                     path_thr.lineTo(x, y_thr)
                     path_str.lineTo(x, y_str)
 
+            # CRITICAL FIX: Clear brush so paths are drawn strictly as lines without filled fills
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+
             # Draw Throttle Line (Cyan)
             painter.setPen(QPen(QColor(0, 200, 255), 2))
             painter.drawPath(path_thr)
@@ -198,7 +207,7 @@ class TelemetryDashboard(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Live RC Telemetry Ground Station")
-        self.resize(950, 400)
+        self.resize(1920, 900)
         self.setStyleSheet("background-color: #121214; color: #FFFFFF;")
 
         main_layout = QHBoxLayout()
@@ -206,7 +215,6 @@ class TelemetryDashboard(QMainWindow):
         central_widget.setLayout(main_layout)
         self.setCentralWidget(central_widget)
 
-        # Real-Time Telemetry Graph (Scale -100 to 100 for throttle & steering)
         self.graph = TelemetryGraph(
             title="THROTTLE & STEERING", 
             min_val=-100, 
@@ -221,22 +229,21 @@ class TelemetryDashboard(QMainWindow):
         info_layout = QGridLayout(self.info_panel)
 
         self.labels = {}
-        # Packet Number and Timestamp removed from side display
         fields = [
             ("Battery Voltage", "battery_voltage", "0.0 V"),
             ("Motor Temp", "motor_temp", "0.0 °C"),
             ("ESC Temp", "esc_temp", "0.0 °C"),
             ("Water In Temp", "waterIn_temp", "0.0 °C"),
             ("Water Out Temp", "waterOut_temp", "0.0 °C"),
-            ("Steering Angle", "steering", "0.0°")
+            ("Flood", "flood", "0.0"),
         ]
 
         for i, (title, key, default_val) in enumerate(fields):
             title_lbl = QLabel(title)
-            title_lbl.setStyleSheet("color: #8A8A95; font-size: 11px; font-weight: bold; border: none;")
+            title_lbl.setStyleSheet("color: #8A8A95; font-size: 21px; font-weight: bold; border: none;")
             
             val_lbl = QLabel(default_val)
-            val_lbl.setStyleSheet("color: #00E696; font-size: 13px; font-weight: bold; border: none;")
+            val_lbl.setStyleSheet("color: #00E696; font-size: 23px; font-weight: bold; border: none;")
 
             info_layout.addWidget(title_lbl, i, 0)
             info_layout.addWidget(val_lbl, i, 1)
@@ -249,7 +256,7 @@ class TelemetryDashboard(QMainWindow):
         self.serial_thread.data_received.connect(self.update_telemetry)
         self.serial_thread.start()
 
-    def update_telemetry(self, packet_num, throttle, steering, motor_temp, esc_temp, battery_voltage, waterIn_temp, waterOut_temp, time_stamp):
+    def update_telemetry(self, packet_num, throttle, steering, motor_temp, esc_temp, battery_voltage, waterIn_temp, waterOut_temp, flood, time_stamp):
         # Update Main Graph with both Throttle and Steering
         self.graph.set_values(throttle, steering)
 
@@ -259,12 +266,9 @@ class TelemetryDashboard(QMainWindow):
         self.labels["esc_temp"].setText(f"{esc_temp:.1f} °C")
         self.labels["waterIn_temp"].setText(f"{waterIn_temp:.1f} °C")
         self.labels["waterOut_temp"].setText(f"{waterOut_temp:.1f} °C")
-        self.labels["steering"].setText(f"{steering:.1f}°")
-
-    def closeEvent(self, event):
-        self.serial_thread.stop()
-        event.accept()
-
+        self.labels["flood"].setText(f"Water Detected: {'Yes' if flood > 0 else 'No'}")
+        if flood > 0:
+            self.labels["flood"].setStyleSheet("color: #FF4C4C; font-size: 23px; font-weight: bold; border: none;")
 
 if __name__ == '__main__':
     app = QApplication(sys.argv)
