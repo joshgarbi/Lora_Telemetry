@@ -11,8 +11,8 @@ const int waterIn_temp_pin      = A3;
 const int waterOut_temp_pin     = A4;
 const int flood_pin             = 6;
 
-unsigned long packet_number     = 0;
-unsigned long nextTransmission  = 0;
+uint32_t packet_number     = 0;
+uint32_t nextTransmission  = 0;
 
 void setup() {
   Serial.begin(9600);
@@ -39,31 +39,31 @@ void loop() {
     nextTransmission += 10;
 
     // Read sensors
-    unsigned long thrtl_duration =
+    uint16_t thrtl_duration =
         pulseIn(thrtl_pin, HIGH);
 
-    unsigned long str_duration =
+    uint16_t str_duration =
         pulseIn(str_pin, HIGH);
 
-    int motor_temp =
+    uint32_t motor_temp =
         analogRead(motor_temp_pin);
 
-    int esc_temp =
+    uint16_t esc_temp =
         analogRead(esc_temp_pin);
 
-    int battery_voltage =
+    uint16_t battery_voltage =
         analogRead(battery_voltage_pin);
 
-    int waterIn_temp =
+    uint16_t waterIn_temp =
         analogRead(waterIn_temp_pin);
 
-    int waterOut_temp =
+    uint16_t waterOut_temp =
         analogRead(waterOut_temp_pin);
 
-    int flood =
+    uint8_t flood =
         digitalRead(flood_pin);
 
-    unsigned long timestamp = millis();
+    uint32_t timestamp = millis();
 
     // Build telemetry packet
     String packet =

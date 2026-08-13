@@ -28,7 +28,7 @@ try:
             if ser.in_waiting > 0:
                 # Read ALL available bytes right now
                 raw_data = ser.read(ser.in_waiting)
-                
+                print(raw_data.decode('utf-8', errors='replace'), end='')  # Print raw data for debugging
                 # Decode and replace unprintable/hex bytes gracefully
                 buffer += raw_data.decode('utf-8', errors='replace')
 
@@ -50,7 +50,7 @@ try:
                                     waterOut_temp = float(parts[7])
                                     flood = float(parts[8])
                                     time_stamp = parts[9]
-                                    print(f"Packet: {packet_num}, Throttle: {throttle}, Steering: {steering}, Motor Temp: {motor_temp}, ESC Temp: {esc_temp}, Battery Voltage: {battery_voltage}, Water In Temp: {waterIn_temp}, Water Out Temp: {waterOut_temp}, Flood: {flood}, Timestamp: {time_stamp}")
+                                    # print(f"Packet: {packet_num}, Throttle: {throttle}, Steering: {steering}, Motor Temp: {motor_temp}, ESC Temp: {esc_temp}, Battery Voltage: {battery_voltage}, Water In Temp: {waterIn_temp}, Water Out Temp: {waterOut_temp}, Flood: {flood}, Timestamp: {time_stamp}")
                                 except ValueError as e:
                                     print(f"Error parsing packet: {e}")
                             
