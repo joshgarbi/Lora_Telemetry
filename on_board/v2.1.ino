@@ -33,10 +33,10 @@ void loop() {
 
     // Read sensors
     unsigned long thrtl_duration =
-        pulseIn(thrtl_pin, HIGH);
+        pulseIn(thrtl_pin, HIGH, 2500);
 
     unsigned long str_duration =
-        pulseIn(str_pin, HIGH);
+        pulseIn(str_pin, HIGH, 2500);
 
     int motor_temp =
         analogRead(motor_temp_pin);

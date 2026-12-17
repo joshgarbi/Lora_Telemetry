@@ -1,7 +1,13 @@
 import serial
+import argparse
 import time
 
-SERIAL_PORT = 'COM3'
+parser = argparse.ArgumentParser(description='Lora Telemetry Station')
+parser.add_argument('--port', type=str, default='COM3', help='Serial port for telemetry data')
+args = parser.parse_args()
+
+SERIAL_PORT = args.port  # Default serial port for telemetry data
+
 BAUD_RATE = 9600
 WINDOW_MS = 10000
 

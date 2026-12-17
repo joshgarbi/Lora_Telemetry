@@ -11,7 +11,7 @@ except AttributeError:
     except Exception:
         SerialException = Exception
 
-SERIAL_PORT = 'COM3'
+SERIAL_PORT = 'COM4'
 BAUD_RATE = 9600
 
 try:
