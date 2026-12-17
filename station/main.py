@@ -496,6 +496,9 @@ class TelemetryDashboard(QMainWindow):
         self.serial_thread.start()
 
     def update_telemetry(self, packet_num, throttle, steering, motor_temp, esc_temp, battery_voltage, waterIn_temp, waterOut_temp, flood, time_stamp):
+        #only update values if they are withing reasonable ranges to avoid spikes from bad data
+        motor_temp = motor_temp if 0 <= motor_temp <= 125 else self.latest_state["motor_temp"]
+        esc_temp = esc_temp if 0 <= esc_temp <= 125 else self.latest_state["esc_temp"]
         # Append incoming samples without forcing an immediate repaint per packet
         self.graph.set_values(throttle, steering, trigger_repaint=False)
         self.temp_graph.set_values(motor_temp, esc_temp, trigger_repaint=False)
