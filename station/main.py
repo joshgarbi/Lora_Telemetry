@@ -90,9 +90,9 @@ class TelemetryGraph(QWidget):
         self.max_samples = max_samples
         self.start_time = time.time()
 
-        self.throttle_buffer = deque([0.0] * self.max_samples, maxlen=self.max_samples)
-        self.steering_buffer = deque([0.0] * self.max_samples, maxlen=self.max_samples)
-        self.time_buffer = deque([0.0] * self.max_samples, maxlen=self.max_samples)
+        self.throttle_buffer = deque(maxlen=self.max_samples)
+        self.steering_buffer = deque(maxlen=self.max_samples)
+        self.time_buffer = deque(maxlen=self.max_samples)
         self.setMinimumSize(400, 200)
 
     def set_values(self, throttle, steering, timestamp=None, trigger_repaint=False):
@@ -140,8 +140,8 @@ class TelemetryGraph(QWidget):
         painter.drawText(padding_left, 25, f"{self.title}")
 
         # Live Dual Readout (Top Right)
-        curr_thr = self.throttle_buffer[-1]
-        curr_str = self.steering_buffer[-1]
+        curr_thr = self.throttle_buffer[-1] if self.throttle_buffer else 0.0
+        curr_str = self.steering_buffer[-1] if self.steering_buffer else 0.0
 
         painter.setFont(QFont("Arial", 10, QFont.Weight.Bold))
         # Throttle (Cyan)
@@ -173,9 +173,9 @@ class TelemetryGraph(QWidget):
 
         # X-Axis Time Markers
         num_time_divisions = 6
-        latest_time = self.time_buffer[-1]
-        earliest_time = self.time_buffer[0]
-        time_span = max(1.0, latest_time - earliest_time)
+        window_seconds = getattr(self, "window_seconds", 20.0)
+        t_end = self.time_buffer[-1] if self.time_buffer else 0.0
+        t_start = t_end - window_seconds
 
         for i in range(num_time_divisions + 1):
             ratio = i / num_time_divisions
@@ -184,45 +184,53 @@ class TelemetryGraph(QWidget):
             painter.setPen(grid_pen)
             painter.drawLine(int(x), int(graph_y), int(x), int(graph_y + graph_h))
 
-            rel_time = -1 * (1 - ratio) * time_span
+            rel_time = -window_seconds * (1.0 - ratio)
             time_str = f"{rel_time:.0f}s" if rel_time < 0 else "0s"
 
             painter.setPen(text_pen)
             painter.drawText(int(x - 25), int(graph_y + graph_h + 5), 50, 15, Qt.AlignmentFlag.AlignCenter, time_str)
 
-        # Plot Throttle & Steering Lines
+        # Plot Data Lines (clipped to the graph area)
         if len(self.throttle_buffer) > 1:
+            painter.save()
+            painter.setClipRect(graph_x, graph_y, graph_w, graph_h)
+
             path_thr = QPainterPath()
             path_str = QPainterPath()
-
-            step_x = graph_w / (self.max_samples - 1)
+            started = False
+            prev = None  # last sample that fell before the visible window
             val_range = max(1.0, self.max_val - self.min_val)
 
-            for i in range(len(self.throttle_buffer)):
-                x = graph_x + i * step_x
+            def to_y(v):
+                return graph_y + graph_h - (((v - self.min_val) / val_range) * graph_h)
 
-                norm_thr = (self.throttle_buffer[i] - self.min_val) / val_range
-                y_thr = graph_y + graph_h - (norm_thr * graph_h)
-
-                norm_str = (self.steering_buffer[i] - self.min_val) / val_range
-                y_str = graph_y + graph_h - (norm_str * graph_h)
-
-                if i == 0:
-                    path_thr.moveTo(x, y_thr)
-                    path_str.moveTo(x, y_str)
+            for t, thr, strg in zip(self.time_buffer, self.throttle_buffer, self.steering_buffer):
+                if t < t_start:
+                    prev = (t, thr, strg)
+                    continue
+                x = graph_x + ((t - t_start) / window_seconds) * graph_w
+                if not started:
+                    if prev is not None:
+                        # connect from the off-screen sample so the line reaches the left edge
+                        px = graph_x + ((prev[0] - t_start) / window_seconds) * graph_w
+                        path_thr.moveTo(px, to_y(prev[1]))
+                        path_str.moveTo(px, to_y(prev[2]))
+                        path_thr.lineTo(x, to_y(thr))
+                        path_str.lineTo(x, to_y(strg))
+                    else:
+                        path_thr.moveTo(x, to_y(thr))
+                        path_str.moveTo(x, to_y(strg))
+                    started = True
                 else:
-                    path_thr.lineTo(x, y_thr)
-                    path_str.lineTo(x, y_str)
+                    path_thr.lineTo(x, to_y(thr))
+                    path_str.lineTo(x, to_y(strg))
 
             painter.setBrush(Qt.BrushStyle.NoBrush)
-
-            # Draw Throttle Line (Cyan)
             painter.setPen(QPen(QColor(0, 200, 255), 2))
             painter.drawPath(path_thr)
-
-            # Draw Steering Line (Yellow-Gold)
             painter.setPen(QPen(QColor(255, 191, 0), 2))
             painter.drawPath(path_str)
+            painter.restore()
 
 
 # ==========================================
@@ -237,9 +245,9 @@ class TemperatureGraph(QWidget):
         self.max_samples = max_samples
         self.start_time = time.time()
 
-        self.motor_temp_buffer = deque([0.0] * self.max_samples, maxlen=self.max_samples)
-        self.esc_temp_buffer = deque([0.0] * self.max_samples, maxlen=self.max_samples)
-        self.time_buffer = deque([0.0] * self.max_samples, maxlen=self.max_samples)
+        self.motor_temp_buffer = deque(maxlen=self.max_samples)
+        self.esc_temp_buffer = deque(maxlen=self.max_samples)
+        self.time_buffer = deque(maxlen=self.max_samples)
         self.setMinimumSize(400, 200)
 
     def set_values(self, motor_temp, esc_temp, timestamp=None, trigger_repaint=False):
@@ -287,8 +295,8 @@ class TemperatureGraph(QWidget):
         painter.drawText(padding_left, 25, f"{self.title}")
 
         # Live Readouts (Top Right)
-        curr_motor = self.motor_temp_buffer[-1]
-        curr_esc = self.esc_temp_buffer[-1]
+        curr_motor = self.motor_temp_buffer[-1] if self.motor_temp_buffer else 0.0
+        curr_esc = self.esc_temp_buffer[-1] if self.esc_temp_buffer else 0.0
 
         painter.setFont(QFont("Arial", 10, QFont.Weight.Bold))
         # Motor Temp (Coral Red)
@@ -315,11 +323,11 @@ class TemperatureGraph(QWidget):
             painter.setPen(text_pen)
             painter.drawText(5, int(y + 4), padding_left - 10, 15, Qt.AlignmentFlag.AlignRight, f"{val:.0f}°C")
 
-        # X-Axis Time Markers
+        # --- Replace X-Axis Time Markers ---
         num_time_divisions = 6
-        latest_time = self.time_buffer[-1]
-        earliest_time = self.time_buffer[0]
-        time_span = max(1.0, latest_time - earliest_time)
+        window_seconds = getattr(self, "window_seconds", 600.0)
+        t_end = self.time_buffer[-1] if self.time_buffer else 0.0
+        t_start = t_end - window_seconds
 
         for i in range(num_time_divisions + 1):
             ratio = i / num_time_divisions
@@ -328,45 +336,52 @@ class TemperatureGraph(QWidget):
             painter.setPen(grid_pen)
             painter.drawLine(int(x), int(graph_y), int(x), int(graph_y + graph_h))
 
-            rel_time = -1 * (1 - ratio) * time_span
+            rel_time = -window_seconds * (1.0 - ratio)
             time_str = f"{rel_time:.0f}s" if rel_time < 0 else "0s"
 
             painter.setPen(text_pen)
             painter.drawText(int(x - 25), int(graph_y + graph_h + 5), 50, 15, Qt.AlignmentFlag.AlignCenter, time_str)
 
-        # Plot Data Lines
+        # Plot Data Lines (clipped to the graph area)
         if len(self.motor_temp_buffer) > 1:
+            painter.save()
+            painter.setClipRect(graph_x, graph_y, graph_w, graph_h)
+
             path_motor = QPainterPath()
             path_esc = QPainterPath()
-
-            step_x = graph_w / (self.max_samples - 1)
+            started = False
+            prev = None
             val_range = max(1.0, self.max_val - self.min_val)
 
-            for i in range(len(self.motor_temp_buffer)):
-                x = graph_x + i * step_x
+            def to_y(v):
+                return graph_y + graph_h - (((v - self.min_val) / val_range) * graph_h)
 
-                norm_motor = (self.motor_temp_buffer[i] - self.min_val) / val_range
-                y_motor = graph_y + graph_h - (norm_motor * graph_h)
-
-                norm_esc = (self.esc_temp_buffer[i] - self.min_val) / val_range
-                y_esc = graph_y + graph_h - (norm_esc * graph_h)
-
-                if i == 0:
-                    path_motor.moveTo(x, y_motor)
-                    path_esc.moveTo(x, y_esc)
+            for t, motor, esc in zip(self.time_buffer, self.motor_temp_buffer, self.esc_temp_buffer):
+                if t < t_start:
+                    prev = (t, motor, esc)
+                    continue
+                x = graph_x + ((t - t_start) / window_seconds) * graph_w
+                if not started:
+                    if prev is not None:
+                        px = graph_x + ((prev[0] - t_start) / window_seconds) * graph_w
+                        path_motor.moveTo(px, to_y(prev[1]))
+                        path_esc.moveTo(px, to_y(prev[2]))
+                        path_motor.lineTo(x, to_y(motor))
+                        path_esc.lineTo(x, to_y(esc))
+                    else:
+                        path_motor.moveTo(x, to_y(motor))
+                        path_esc.moveTo(x, to_y(esc))
+                    started = True
                 else:
-                    path_motor.lineTo(x, y_motor)
-                    path_esc.lineTo(x, y_esc)
+                    path_motor.lineTo(x, to_y(motor))
+                    path_esc.lineTo(x, to_y(esc))
 
             painter.setBrush(Qt.BrushStyle.NoBrush)
-
-            # Draw Motor Line (Coral Red)
             painter.setPen(QPen(QColor(255, 85, 85), 2))
             painter.drawPath(path_motor)
-
-            # Draw ESC Line (Orange)
             painter.setPen(QPen(QColor(255, 170, 0), 2))
             painter.drawPath(path_esc)
+            painter.restore()
 
 
 # ==========================================
